@@ -14,6 +14,7 @@ classdef IPC<handle
         threshs;        % false positive capacity thresholds
         K;              % number of readouts
         basis_names;    % basis term names. Eg: P_1(u_3)
+        alpha_g=0.05;   % global significance threshold
     end
 
     methods
@@ -34,7 +35,6 @@ classdef IPC<handle
             obj.threshs=zeros(1,obj.basis_size);
 
             %==Calculating legendre basis using recursive relations calculated at all input samples==
-            % Normalization: 0.5*integ_{-1}^{1} Pm(x)*Pn(x) dx=delta_{mn}
             obj.u_basis=zeros(obj.sample_size,obj.dimn,obj.max_deg+1);  % samples x dimensions x degrees
             obj.u_basis(:,:,1) = sqrt(1) * ones(size(obj.u)); 
             obj.u_basis(:,:,2) = sqrt(3) * obj.u;
@@ -73,30 +73,30 @@ classdef IPC<handle
 
         end
 
-        function initThresholds(obj,X)
-            % Initialize thresholds for Algorithm 1
+        function initThresholds(obj, X, sample_idxs)
+            % Bonferroni-adjusted Laurent–Massart threshold.
 
-            X=cat(2,X,ones(size(X,1),1));
-            N=size(X,1);
+            arguments
+                obj
+                X
+                sample_idxs=1:obj.sample_size
+            end
 
-            [Q,~]=qr(X,0);
-            Xt=sqrt(N)*Q;
-            
-            term1=mean((sum(Xt.^2,2)).^2,1);  
-            for bsis=1:obj.basis_size
-                
-                term2=1;
-                for dim=1:size(obj.u,2)     
-                    l=obj.degrees(bsis,dim);
-                    I_sum=0;
-                    for L = 0:l
-                        wig_term = infoprocap.Utils.W3j(l, 2*L);   
-                        I_sum = I_sum + ((4*L + 1) *(wig_term^4));
-                    end
-                    term2=term2*((2*l+1)^2)*I_sum;
-                end
-                
-                obj.threshs(bsis)=sqrt(term1*term2)/N;
+            X = X(sample_idxs,:);
+            N = size(X,1);
+            Xt = orth([X, ones(N,1)]);
+
+            obj.threshs = zeros(1,obj.basis_size);
+            L = obj.basis_size - 1;       % Exclude the constant target
+            t = log(L / obj.alpha_g);            % log(1/alpha), with alpha = 0.05/L
+
+            for b = 2:obj.basis_size
+                Xty = Xt .* obj.y(sample_idxs,b);
+                lambda = eig(Xty' * Xty);
+                lambda(lambda<0)=0;
+
+                Ty = sum(lambda) + 2*sqrt(t)*norm(lambda) + 2*t*max(lambda);
+                obj.threshs(b) = Ty / N;
             end
         end
 
@@ -119,29 +119,27 @@ classdef IPC<handle
             end
 
             N = size(X,1);
-
-            [Q,~]=qr(X,0);
-            Xt=Q;   % X tilde (X with orthogonal columns)
+            
+            Xt = orth(X);
 
             yy=obj.y(sample_idxs,basis_idxs);
             R=(Xt'*yy);
 
             Rprod=(1/N)*sum(R.^2,1);
-            % ymean=mean(yy.^2,1);
-            % C=Rprod./ymean;   % normalization ignored since E[y^2]=1
             C=Rprod;
         end
 
-        function C=estCap(obj,X,alg,sample_idxs)
-            % Fit capacities based on the selected algorithm
-            % Algorithm 1: Theoretical threshold, 2: Minimum negative threshold
-
+        function C=estCap(obj,X,sample_idxs)
+            % Fit capacities based on EST_CAP Algorithm
+            
             arguments
                 obj 
                 X 
-                alg =1
                 sample_idxs=1:size(X,1);         
             end
+            assert(mod(numel(sample_idxs),2)==0, ...
+                'EST_CAP requires an even number of samples.');
+
             obj.K=size(X,2);
 
             half_len=floor(numel(sample_idxs)/2);
@@ -157,13 +155,9 @@ classdef IPC<handle
             C=2*C_N-C_N_avg;   %linear fitting
 
             C(1)=1;     % Capacity of first basis P0=1 due to column of ones
-
-            if alg==1   
-                obj.initThresholds(X(sample_idxs,:));
-                zero_idx=C_N<obj.threshs;   % threshold compared with raw capacities.   
-            elseif alg==2  
-                zero_idx=C<-min(C);         % threshold compared with fitted capacities.
-            end
+            
+            obj.initThresholds(X,sample_idxs);
+            zero_idx=C_N<=obj.threshs;   % threshold compared with raw capacities(before fitting)   
 
             C(zero_idx)=0;
             C(C<0)=0;  % manually sets remaining negatives to zero
@@ -174,8 +168,6 @@ classdef IPC<handle
             % scans capacities changing number of samples. 
             % Useful to observe asymptotic form of capacities.
             obj.K=size(X,2);
-            X=cat(2,X,ones(size(X,1),1));
-
             samps_arr=obj.K+1:1:obj.sample_size;
             C_arr=zeros(length(samps_arr),obj.basis_size); % capacity means
 
@@ -205,7 +197,6 @@ classdef IPC<handle
 
         function exportCSV(obj, C, filename)
         % Exports IPC results to a CSV file.
-        % Thresholds are all zeros if initThresholds has not been called, for eg. if Algorithm 2 is used
        
             fid = fopen(filename, 'w');
             if fid == -1
@@ -220,7 +211,7 @@ classdef IPC<handle
             fprintf(fid, 'Number of nonzero capacities,%d\n',  nnz(C));
             fprintf(fid, '\n');
             fprintf(fid, 'Number of input samples,%d\n',  obj.sample_size);
-            fprintf(fid, 'Number of readouts,%d\n',        obj.K);
+            fprintf(fid, 'Number of readouts(including constant),%d\n',        obj.K+1);
             fprintf(fid, 'Number of input dimensions,%d\n', obj.dimn);
             fprintf(fid, 'Maximum total degree,%d\n',       obj.max_deg);
             fprintf(fid, 'Number of basis functions,%d\n',  obj.basis_size);      
@@ -237,6 +228,9 @@ classdef IPC<handle
             fclose(fid);
             fprintf('IPC results saved to: %s\n', filename);
         end
+
+
+
 
     end
 

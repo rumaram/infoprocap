@@ -132,7 +132,7 @@ classdef Phot_sys<handle
             for i=2:len_prop
                 Ah=Dispers(Nonlin(Dispers(Ah,obj.expD)),obj.expD);
 
-                if(mod(i,dis_bin)==0)
+                if(mod(i-1,dis_bin)==0)
                     A_prop(dis,:)=Ah;
                     dis=dis+1;
                 end

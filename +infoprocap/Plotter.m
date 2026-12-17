@@ -87,10 +87,10 @@ classdef Plotter
                 'FontSize',18);
             %==============================
 
-            xlabel("Degree of u_1",'Interpreter', 'tex');
-            ylabel("Degree of u_2",'Interpreter', 'tex');
+            xlabel("Degree of u_2",'Interpreter', 'tex');
+            ylabel("Degree of u_1",'Interpreter', 'tex');
 
-            set(gca, 'YDir', 'normal')
+            set(gca, 'YDir', 'normal'); % to make Y axis go from bottom to top
             ax = gca;
             ax.FontSize = 14;
             set(gca, 'XTick', 1:size(Cm,2), 'XTickLabel', 0:size(Cm,2)-1);

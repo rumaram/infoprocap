@@ -33,8 +33,8 @@ phot1.run(u_rep);
 X5=phot1.prepReadouts(5);  % measure readouts at 5m
 
 %% Calculate capacity with algorithm 1
-C2=ipc2.estCap(X2,1);
-C5=ipc5.estCap(X5,1);
+C2=ipc2.estCap(X2);
+C5=ipc5.estCap(X5);
 
 %% Plot Capacity plots
 Cmat=infoprocap.Plotter.capMat(ipc2,C2);   % Capacity matrix
